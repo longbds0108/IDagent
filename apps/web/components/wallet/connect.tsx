@@ -137,9 +137,14 @@ export function ConnectPanel() {
       stopped = true
       if (timer) clearInterval(timer)
     }
+    // Poll every second for the first two minutes (the agent usually finishes in that time), then every two.
+    const startedAt = Date.now()
+    let lastRun = 0
     async function tick() {
-      if (stopped || busy) return
+      const gap = Date.now() - startedAt < 120_000 ? 1_000 : POLL_MS
+      if (stopped || busy || Date.now() - lastRun < gap) return
       busy = true
+      lastRun = Date.now()
       try {
         const r = await fetch('/api/auth/status', {
           method: 'POST',
@@ -152,7 +157,8 @@ export function ConnectPanel() {
         if (r.status === 'signed-in') {
           stop()
           forget()
-          await qc.invalidateQueries({ queryKey: ['session'] })
+          // Show the signed-in page now, without waiting for another round trip to read the session.
+          qc.setQueryData(['session'], { address: r.address, expiresAt: r.expiresAt })
         } else if (r.status === 'expired') {
           stop()
           forget()
@@ -171,7 +177,7 @@ export function ConnectPanel() {
     const wake = () => {
       if (document.visibilityState === 'visible') void tick()
     }
-    timer = setInterval(tick, POLL_MS)
+    timer = setInterval(tick, 1_000)
     void tick()
     document.addEventListener('visibilitychange', wake)
     window.addEventListener('focus', wake)

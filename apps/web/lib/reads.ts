@@ -338,6 +338,14 @@ export async function isAgentIdHolder(address: Address): Promise<boolean> {
   }
 }
 
+/**
+ * For sign-in. Unlike isAgentIdHolder, a failed RPC call throws, so the caller can say "try again"
+ * instead of "this wallet has no Agent ID".
+ */
+export async function checkAgentIdHolder(address: Address): Promise<boolean> {
+  return (await readAgentIdBalance(address)) > 0n
+}
+
 type RawProfile = {
   owner: Address
   agentIdTokenId: bigint

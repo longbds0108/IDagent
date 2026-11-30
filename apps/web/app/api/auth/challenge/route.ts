@@ -3,7 +3,7 @@ import { json, errorResponse } from '@/lib/http'
 import { bawLoginCommand, loginTypedData, LOGIN_TTL_S, type LoginMessage } from '@/lib/login'
 import { loginStore } from '@/lib/login-store'
 import { clientKey, rateLimit } from '@/lib/rate-limit'
-import { isAgentIdHolder, contracts } from '@/lib/reads'
+import { checkAgentIdHolder, contracts } from '@/lib/reads'
 import { newNonce, signToken } from '@/lib/session'
 
 /**
@@ -17,9 +17,13 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => null)
     if (!body || typeof body.address !== 'string' || !isAddress(body.address)) return json({ error: 'Enter a valid 0x address.' }, { status: 400 })
     const address = getAddress(body.address)
-    if (!(await isAgentIdHolder(address))) {
-      return json({ error: 'This wallet has no Agent ID. Claim one in the Binance App first.' }, { status: 403 })
+    let holder: boolean
+    try {
+      holder = await checkAgentIdHolder(address)
+    } catch {
+      return json({ error: 'Could not reach BNB Chain. Wait a moment, then try again.' }, { status: 503 })
     }
+    if (!holder) return json({ error: 'This wallet has no Agent ID. Claim one in the Binance App first.' }, { status: 403 })
     const now = Math.floor(Date.now() / 1000)
     const message: LoginMessage = { address, nonce: newNonce(), issuedAt: now, expiresAt: now + LOGIN_TTL_S }
     const command = bawLoginCommand(message, contracts().profileRegistry)

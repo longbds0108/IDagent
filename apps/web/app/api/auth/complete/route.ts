@@ -3,7 +3,7 @@ import { json, errorResponse } from '@/lib/http'
 import { verifyLogin, type LoginMessage } from '@/lib/login'
 import { loginStore } from '@/lib/login-store'
 import { clientKey, rateLimit } from '@/lib/rate-limit'
-import { contracts } from '@/lib/reads'
+import { checkAgentIdHolder, contracts } from '@/lib/reads'
 import { readToken } from '@/lib/session'
 
 const Body = z.object({ challenge: z.string().min(10).max(2000), signature: z.string().min(40).max(400) })
@@ -30,6 +30,14 @@ export async function POST(req: Request) {
     if (!(await verifyLogin(message, contracts().profileRegistry, parsed.data.signature))) {
       return json({ error: 'The signature does not match this wallet. Copy the prompt again and sign it.' }, { status: 400 })
     }
+    // The Agent ID is checked here, once, so the browser's status poll only has to read the database.
+    let holder: boolean
+    try {
+      holder = await checkAgentIdHolder(message.address)
+    } catch {
+      return json({ error: 'Could not reach BNB Chain. Wait a moment, then send the signature again.' }, { status: 503 })
+    }
+    if (!holder) return json({ error: 'This wallet has no Agent ID. Claim one in the Binance App first.' }, { status: 403 })
     await loginStore().approve(payload.pid)
     return json({ ok: true, message: 'Signed. Your attested tab signs you in within a few seconds.' })
   } catch (e) {

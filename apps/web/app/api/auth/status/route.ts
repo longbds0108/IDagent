@@ -3,8 +3,7 @@ import { z } from 'zod'
 import { json, errorResponse } from '@/lib/http'
 import { loginSecretHash } from '@/lib/login'
 import { loginStore } from '@/lib/login-store'
-import { clientKey, rateLimit } from '@/lib/rate-limit'
-import { isAgentIdHolder } from '@/lib/reads'
+import { rateLimit } from '@/lib/rate-limit'
 import { signToken, SESSION_COOKIE, SESSION_TTL_S } from '@/lib/session'
 
 const Body = z.object({ secret: z.string().regex(/^[0-9a-f]{64}$/) })
@@ -18,11 +17,12 @@ const Body = z.object({ secret: z.string().regex(/^[0-9a-f]{64}$/) })
  *   signed-in  the session cookie is set
  */
 export async function POST(req: Request) {
-  if (!rateLimit(`status:${clientKey(req)}`, 120, 120)) return json({ status: 'pending' })
   try {
     const parsed = Body.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return json({ error: 'Start sign-in again.' }, { status: 400 })
     const pid = await loginSecretHash(parsed.data.secret)
+    // Limited per login, not per IP: many phones share one carrier IP, and each login polls on its own.
+    if (!rateLimit(`status:${pid}`, 120, 120)) return json({ status: 'pending' })
     const row = await loginStore().get(pid)
     if (!row) return json({ status: 'waiting' })
     const now = Math.floor(Date.now() / 1000)
@@ -31,10 +31,7 @@ export async function POST(req: Request) {
       return json({ status: 'expired' })
     }
     if (!row.approved) return json({ status: 'pending' })
-    if (!(await isAgentIdHolder(row.address))) {
-      await loginStore().remove(pid)
-      return json({ error: 'This wallet has no Agent ID. Claim one in the Binance App first.' }, { status: 403 })
-    }
+    // /api/auth/complete already checked the Agent ID before approving.
     await loginStore().remove(pid)
     const token = signToken({ kind: 'session', address: row.address, exp: now + SESSION_TTL_S })
     ;(await cookies()).set(SESSION_COOKIE, token, {
