@@ -65,11 +65,11 @@ export async function loginSecretHash(secret: string): Promise<string> {
  * (preview, execute, result), and sends the signature back. `secretHash` is the hash of a secret only this
  * browser keeps.
  */
-export function agentLoginPrompt(origin: string, secretHash: string): string {
+export function agentLoginPrompt(origin: string, secretHash: string, address?: string): string {
   return [
     'Sign me in to attested with my Agentic Wallet. Do these steps in order:',
-    '1. Run `baw wallet address --json` and take the BSC (56) address.',
-    `2. POST ${origin}/api/auth/challenge with JSON {"address":"<address>","secretHash":"${secretHash}"}. Keep "challenge" and "command" from the reply.`,
+    address ? `1. My Agentic Wallet address (BSC 56) is ${address}.` : '1. Run `baw wallet address --json` and take the BSC (56) address.',
+    `2. POST ${origin}/api/auth/challenge with JSON {"address":"${address ?? '<address>'}","secretHash":"${secretHash}"}. Keep "challenge" and "command" from the reply.`,
     '3. Run that "command" with baw. It prints a requestId.',
     '4. Run `baw sign-message execute --requestId <requestId> --json` and approve in the Binance App.',
     '5. Run `baw sign-message result --requestId <requestId> --json` and take "signature".',

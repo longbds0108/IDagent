@@ -80,6 +80,16 @@ describe('sign-in by signature', () => {
     expect(prompt.length).toBeLessThan(1000)
   })
 
+  it('fills in the address when the user has pasted it, so the agent skips the lookup', () => {
+    const hash = 'ab'.repeat(32)
+    const addr = '0xa708294C2c85e04526D4930bCF18f5d10C2cC241'
+    const prompt = agentLoginPrompt('https://www.attested.top', hash, addr)
+    expect(prompt).toContain(addr)
+    expect(prompt).toContain(`"address":"${addr}"`)
+    expect(prompt).not.toContain('baw wallet address')
+    expect(prompt).not.toContain('<address>')
+  })
+
   it('hashes the browser secret with SHA-256 (the server stores only this hash)', async () => {
     expect(await loginSecretHash('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })

@@ -48,6 +48,8 @@ function randomSecret() {
 
 interface PendingPrompt {
   secret: string
+  secretHash: string
+  origin: string
   promptText: string
   createdAt: number
 }
@@ -83,7 +85,8 @@ function recall(): { secret: string; createdAt: number } | null {
 
 async function promptFor(secret: string, createdAt: number): Promise<PendingPrompt> {
   const secretHash = await loginSecretHash(secret)
-  return { secret, promptText: agentLoginPrompt(window.location.origin, secretHash), createdAt }
+  const origin = window.location.origin
+  return { secret, secretHash, origin, promptText: agentLoginPrompt(origin, secretHash), createdAt }
 }
 
 /** A new secret and the prompt that carries its hash. The secret stays in this browser. */
@@ -93,11 +96,14 @@ async function newPrompt(): Promise<PendingPrompt> {
   return p
 }
 
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+
 type Method = 'address' | 'prompt'
 
 /**
- * Sign in with your AI agent's Agentic Wallet, in one of two ways:
- * paste the address and sign a short command, or copy a prompt the agent follows by itself.
+ * Sign in with your AI agent's Agentic Wallet. One prompt, one paste:
+ * the agent signs, and this page signs you in by itself.
+ * "Paste address" fills your address into the prompt, so the agent skips the lookup step.
  */
 export function ConnectPanel() {
   const qc = useQueryClient()
@@ -105,13 +111,7 @@ export function ConnectPanel() {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [method, setMethod] = useState<Method>('address')
-  // Paste-address method: the server returns a short login message for the agent to sign.
   const [address, setAddress] = useState('')
-  const [login, setLogin] = useState<{ challenge: string; command: string } | null>(null)
-  const [signature, setSignature] = useState('')
-  const [addressBusy, setAddressBusy] = useState(false)
-  const [sent, setSent] = useState(false)
-  const [copiedCommand, setCopiedCommand] = useState(false)
 
   // One prompt per tab, kept across reloads. A new one after expiry or 10 idle minutes.
   useEffect(() => {
@@ -182,86 +182,22 @@ export function ConnectPanel() {
     }
   }, [pending, qc])
 
+  const validAddress = ADDRESS_RE.test(address.trim()) ? address.trim() : null
+  // With a valid address, the prompt already names it. Otherwise it is the generic prompt.
+  const shownPrompt = pending
+    ? method === 'address' && validAddress
+      ? agentLoginPrompt(pending.origin, pending.secretHash, validAddress)
+      : pending.promptText
+    : null
+
   async function copyPrompt() {
-    if (!pending) return
+    if (!shownPrompt) return
     try {
-      await navigator.clipboard.writeText(pending.promptText)
+      await navigator.clipboard.writeText(shownPrompt)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
       setError('Copy failed. Select the text and copy it by hand.')
-    }
-  }
-
-  async function startWithAddress() {
-    if (!pending) return
-    const addr = address.trim()
-    if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) {
-      setError('Enter a valid 0x address (42 characters).')
-      return
-    }
-    setError(null)
-    setSent(false)
-    setAddressBusy(true)
-    try {
-      // The same secret hash as the prompt, so the page's status check also sees this login.
-      const secretHash = await loginSecretHash(pending.secret)
-      const r = await fetch('/api/auth/challenge', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ address: addr, secretHash }),
-      })
-      const body = await r.json().catch(() => null)
-      if (!r.ok || typeof body?.challenge !== 'string' || typeof body?.command !== 'string') {
-        setError(body?.error ?? 'Could not start sign-in. Try again.')
-        return
-      }
-      setLogin({ challenge: body.challenge, command: body.command })
-      setSignature('')
-    } catch {
-      setError('Network error. Try again.')
-    } finally {
-      setAddressBusy(false)
-    }
-  }
-
-  async function submitSignature() {
-    if (!login) return
-    const sig = signature.trim()
-    if (!sig) {
-      setError('Paste the signature the agent returned.')
-      return
-    }
-    setError(null)
-    setAddressBusy(true)
-    try {
-      const r = await fetch('/api/auth/complete', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ challenge: login.challenge, signature: sig }),
-      })
-      const body = await r.json().catch(() => null)
-      if (!r.ok) {
-        setError(body?.error ?? 'The signature was not accepted. Ask your agent for the signature again.')
-        return
-      }
-      // Approved. The status check above opens the session within a few seconds.
-      setSent(true)
-    } catch {
-      setError('Network error. Try again.')
-    } finally {
-      setAddressBusy(false)
-    }
-  }
-
-  async function copyLoginCommand() {
-    if (!login) return
-    try {
-      await navigator.clipboard.writeText(login.command)
-      setCopiedCommand(true)
-      setTimeout(() => setCopiedCommand(false), 2000)
-    } catch {
-      setError('Copy failed. Select the command and copy it by hand.')
     }
   }
 
@@ -270,6 +206,9 @@ export function ConnectPanel() {
       method === m ? 'bg-accent text-accent-ink shadow-[0_6px_18px_rgba(155,93,229,0.35)]' : 'text-ink-2 hover:text-ink'
     }`
 
+  // Step numbers shift by one when the address step is shown.
+  const copyStep = method === 'address' ? 2 : 1
+
   return (
     <section className="sp-panel mx-auto max-w-2xl p-6 sm:p-9">
       <p className="sp-label">CONNECT</p>
@@ -277,10 +216,10 @@ export function ConnectPanel() {
       <p className="mt-3 text-[15px] leading-relaxed text-ink-2">Sign in with your AI agent. Your wallet needs an Agent ID.</p>
 
       <div role="tablist" aria-label="Sign-in method" className="mt-7 grid grid-cols-2 gap-1 rounded-full border border-line bg-bg p-1">
-        <button type="button" role="tab" id="tab-address" aria-selected={method === 'address'} aria-controls="pane-address" onClick={() => setMethod('address')} className={tabClass('address')}>
+        <button type="button" role="tab" id="tab-address" aria-selected={method === 'address'} aria-controls="connect-pane" onClick={() => setMethod('address')} className={tabClass('address')}>
           Paste address
         </button>
-        <button type="button" role="tab" id="tab-prompt" aria-selected={method === 'prompt'} aria-controls="pane-prompt" onClick={() => setMethod('prompt')} className={tabClass('prompt')}>
+        <button type="button" role="tab" id="tab-prompt" aria-selected={method === 'prompt'} aria-controls="connect-pane" onClick={() => setMethod('prompt')} className={tabClass('prompt')}>
           Copy prompt
         </button>
       </div>
@@ -291,9 +230,9 @@ export function ConnectPanel() {
         </p>
       ) : null}
 
-      <div id="pane-address" role="tabpanel" aria-labelledby="tab-address" hidden={method !== 'address'} className="mt-8">
-        <Step n={1} done={!!login} title="Enter your Agentic Wallet address">
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+      <div id="connect-pane" role="tabpanel" aria-labelledby={`tab-${method}`} className="mt-8">
+        {method === 'address' ? (
+          <Step n={1} done={!!validAddress} title="Paste your Agentic Wallet address">
             <input
               aria-label="Agentic Wallet address"
               value={address}
@@ -301,88 +240,29 @@ export function ConnectPanel() {
               placeholder="0x…"
               autoComplete="off"
               spellCheck={false}
-              className="box-field h-12 min-w-0 flex-1 px-4 font-mono text-[14px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              className="box-field mt-3 h-12 w-full px-4 font-mono text-[14px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
             />
-            <button
-              type="button"
-              onClick={startWithAddress}
-              disabled={!pending || addressBusy}
-              className="sp-action w-full justify-center disabled:opacity-40 sm:w-44"
-            >
-              <span>{addressBusy && !login ? 'CHECKING…' : 'CONNECT'}</span>
-              <span className="sp-action__icon" aria-hidden>
-                ↗
-              </span>
-            </button>
-          </div>
-          <p className="mt-2 text-[12px] leading-relaxed text-ink-3">
-            Not sure of it? Ask your agent to run <code className="font-mono text-peer">baw wallet address --json</code> and use the BSC (56) entry.
-          </p>
-        </Step>
-
-        <Step n={2} done={sent} dim={!login} title="Copy the command to your agent">
-          {login && !sent ? (
-            <div className="mt-3 space-y-3">
-              <pre
-                aria-label="Agent sign command"
-                className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[12px] border border-line bg-bg p-3 font-mono text-[11.5px] text-ink-2"
-              >
-                {login.command}
-              </pre>
-              <button type="button" onClick={copyLoginCommand} className="sp-action w-full justify-center">
-                <span>{copiedCommand ? 'COPIED ✓' : 'COPY COMMAND'}</span>
-                <span className="sp-action__icon" aria-hidden>
-                  ⧉
-                </span>
-              </button>
-              <p className="text-[12px] leading-relaxed text-ink-3">
-                Your agent asks you to approve in the Binance App. This needs Developer Mode on (Agentic Wallet → Settings).
-              </p>
-            </div>
-          ) : null}
-        </Step>
-
-        <Step n={3} dim={!login || sent} title="Paste the signature your agent returns">
-          {sent ? (
-            <p role="status" className="mt-3 font-mono text-[12px] uppercase tracking-[0.06em] text-peer">
-              Signature received. Signing you in…
+            <p className="mt-2 text-[12px] leading-relaxed text-ink-3">
+              {address.trim() && !validAddress ? (
+                <span className="text-bad">Not a full address yet. It starts with 0x and has 42 characters.</span>
+              ) : (
+                <>
+                  Not sure of it? Ask your agent to run <code className="font-mono text-peer">baw wallet address --json</code> and use the BSC (56)
+                  entry. Or skip this step: the prompt works without it.
+                </>
+              )}
             </p>
-          ) : login ? (
-            <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-              <input
-                aria-label="Signature"
-                value={signature}
-                onChange={(e) => setSignature(e.target.value)}
-                placeholder="0x… signature"
-                autoComplete="off"
-                spellCheck={false}
-                className="box-field h-12 min-w-0 flex-1 px-4 font-mono text-[13px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-              />
-              <button
-                type="button"
-                onClick={submitSignature}
-                disabled={addressBusy || !signature.trim()}
-                className="sp-action w-full justify-center disabled:opacity-40 sm:w-44"
-              >
-                <span>{addressBusy ? 'CHECKING…' : 'SIGN IN'}</span>
-                <span className="sp-action__icon" aria-hidden>
-                  ↗
-                </span>
-              </button>
-            </div>
-          ) : null}
-        </Step>
-      </div>
+          </Step>
+        ) : null}
 
-      <div id="pane-prompt" role="tabpanel" aria-labelledby="tab-prompt" hidden={method !== 'prompt'} className="mt-8">
-        <Step n={1} title="Copy this prompt">
+        <Step n={copyStep} title="Copy the prompt">
           <pre
             aria-label="Agent login prompt"
             className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-[12px] border border-line bg-bg p-3 font-mono text-[11.5px] text-ink-2"
           >
-            {pending ? pending.promptText : 'Preparing your prompt…'}
+            {shownPrompt ?? 'Preparing your prompt…'}
           </pre>
-          <button type="button" onClick={copyPrompt} disabled={!pending} className="sp-action mt-3 w-full justify-center disabled:opacity-40">
+          <button type="button" onClick={copyPrompt} disabled={!shownPrompt} className="sp-action mt-3 w-full justify-center disabled:opacity-40">
             <span>{copied ? 'COPIED ✓' : 'COPY PROMPT'}</span>
             <span className="sp-action__icon" aria-hidden>
               ⧉
@@ -390,10 +270,10 @@ export function ConnectPanel() {
           </button>
         </Step>
 
-        <Step n={2} title="Paste it to your AI agent">
+        <Step n={copyStep + 1} title="Paste it to your AI agent">
           <p className="mt-2 text-[13px] leading-relaxed text-ink-3">
-            Binance AI Pro, or any agent with the <code className="font-mono text-peer">baw</code> CLI and an Agentic Wallet. It finds your address and
-            signs. This page signs you in when it is done.
+            Binance AI Pro, or any agent with the <code className="font-mono text-peer">baw</code> CLI and an Agentic Wallet. It approves in your Binance
+            App and sends the result back. This page signs you in when it is done.
           </p>
         </Step>
 
@@ -412,10 +292,10 @@ export function ConnectPanel() {
   )
 }
 
-/** One numbered step. A done step shows a check mark; a dimmed step waits for the step before it. */
-function Step({ n, title, done, dim, children }: { n: number; title: string; done?: boolean; dim?: boolean; children?: ReactNode }) {
+/** One numbered step. A done step shows a check mark. */
+function Step({ n, title, done, children }: { n: number; title: string; done?: boolean; children?: ReactNode }) {
   return (
-    <div className={`flex gap-4 pb-7 transition-opacity ${dim ? 'opacity-45' : ''}`}>
+    <div className="flex gap-4 pb-7">
       <span
         aria-hidden
         className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border font-mono text-[12px] ${
