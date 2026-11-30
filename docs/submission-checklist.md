@@ -8,7 +8,7 @@ after that. Only data generated during the submission window counts.
 - [x] Contracts deployed on BNB Chain (BSC mainnet 56), see `docs/deployment.md`
 - [ ] **Source code verified on BscScan.** Needs an Etherscan API key; commands are in deployment.md. Sourcify already
       shows an exact match.
-- [ ] **Code publicly open-source**: make github.com/longbds0108/IDagent public
+- [x] **Code publicly open-source**: [github.com/longbds0108/IDagent](https://github.com/longbds0108/IDagent)
 - [x] Owner permissions disclosed (`docs/architecture.md` → "Owner permissions"); put the same on the website
 - [x] Agent ID actively used in the product (gates every core write; see `docs/agent-id-integration.md`)
 - [ ] Submit via the official form (https://app.binance.com/uni-qr/user-survey/fb26d2bd25e04329b1ba77c7b3811d23) with:
@@ -17,7 +17,7 @@ after that. Only data generated during the submission window counts.
 - [ ] One project per team; submitter keeps an active Binance Account
 
 ## Needed to qualify for awards
-- [ ] **Live website** (deploy `apps/web`; set `PUBLIC_APP_URL` to the domain and `DATABASE_URL` to Postgres)
+- [x] **Live website**: [attested.top](https://attested.top)
 - [ ] Innovation Award: product live **and at least 30 Agent ID addresses interacting with the contracts during the
       submission window** (real users only)
 - [ ] Pioneer Award: ranked by the number of interacting Agent ID holder addresses plus transaction volume or count.
@@ -40,4 +40,5 @@ after that. Only data generated during the submission window counts.
 ## Recommended
 - [ ] Move `DEFAULT_ADMIN_ROLE` / `PAUSER_ROLE` from the hot deployer wallet to a multisig
 - [ ] Approve at least one real organization issuer
+- [ ] Run a [contribution review pilot](pilot.md) and collect the team's review URL and mainnet receipts
 - [ ] 2–3 minute demo video (`docs/demo-video.md`)

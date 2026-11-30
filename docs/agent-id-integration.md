@@ -82,9 +82,18 @@ create, update or attest. The public profile shows "Agent ID held now: No".
 2. **"Store token ID if reliable/officially retrievable"**: the contract is not Enumerable, so token id comes from
    the user-supplied label, verified on-chain. This is optional; profiles work with `balanceOf` alone.
 3. **"Indexer + DB"**: the MVP reads canonical state straight from the contracts (paginated views + multicall) and
-   finds transaction hashes with a single-block `eth_getLogs` keyed by the block number stored in every record. No
-   derived DB can disagree with the chain. Off-chain storage holds only content-addressed metadata JSON.
-4. **Public RPC limits**: `bsc-dataseed` rejects `eth_getLogs`, so `BSC_LOGS_RPC_URL` is configurable.
+   finds transaction hashes using the block number stored for each profile, project, attestation and credential event.
+   Off-chain storage holds content-addressed metadata and signed display preferences.
+4. **Public RPC limits**: `bsc-dataseed` rejects some `eth_getLogs` requests and public endpoints can return
+   empty results for historical blocks. Activity falls back to block receipts and matches the deployed contract,
+   event signature and indexed record ID before linking the transaction.
+
+## Review a contribution
+
+Open `/review` with a profile link. Registration and project publication have their own receipts. The builder's
+current Agent ID balance is shown separately from the registry check that ran at registration. Peer receipts show
+the signer wallet and the exact project record and skill. On-chain signatures against older project records stay
+visible and do not carry over when the builder publishes a revision.
 
 ## Not established
 

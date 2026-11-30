@@ -7,7 +7,7 @@ import {
   skillProfileRegistryAbi,
   bytes32ToKey,
 } from '@skillproof/shared'
-import { client, contracts } from './reads'
+import { client, contracts, findTransactionReceipt } from './reads'
 
 export interface DecodedEvent {
   contract: 'SkillProfileRegistry' | 'ProjectEvidenceRegistry' | 'SkillAttestation' | 'CredentialRegistry'
@@ -62,9 +62,7 @@ export async function verifyTransaction(hash: Hex): Promise<TxVerification> {
     events: [],
     touchesSkillProof: false,
   }
-  const receipt = await client()
-    .getTransactionReceipt({ hash })
-    .catch(() => null)
+  const receipt = await findTransactionReceipt(hash)
   if (!receipt) {
     const tx = await client()
       .getTransaction({ hash })

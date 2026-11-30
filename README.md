@@ -52,10 +52,14 @@ Details, verified facts and spec conflicts: [`docs/agent-id-integration.md`](doc
 | 10 | Organizations | `/organizations` | Approved and removed issuers, what each has issued |
 | 11 | Activity | `/activity` | Filterable event feed rebuilt from contract state |
 | 12 | Settings | `/dashboard/settings` | Account status, connections, signed privacy preferences |
+| 13 | Contribution Review | `/review` | Share a review of one project version and skill, with its evidence, Agent ID signers and profile credentials |
 
 Accepting or declining an attestation, reputation opt-in and privacy toggles are **owner-signed EIP-712
 messages** stored off-chain (Agentic Wallets sign with `baw sign-message`). They change presentation only; the
 on-chain records never change and stay visible in Verify and Activity.
+
+To review a real record, open [project #1's publication receipt](https://bscscan.com/tx/0x0b9cf02d7ab18acccddd04c255f90d61d8cee3246fff2e3fa0e0e97f2790c77a)
+or navigate to `/review?profile=1&project=1`. Use the [pilot runbook](docs/pilot.md) for a builder program or hackathon team.
 
 ## Repository
 

@@ -60,4 +60,9 @@ ISSUER_NAME="Org name" ISSUER_URI=https://org.example \
 3. Set `DATABASE_URL` (Postgres/Supabase). The table `metadata_blobs` is created automatically. Serverless
    filesystems are read-only, so the filesystem store is for local use only.
 4. Prefer a private BSC RPC for `BSC_MAINNET_RPC_URL`, and an RPC that allows `eth_getLogs` for `BSC_LOGS_RPC_URL`.
+   For older blocks, Activity can recover transaction hashes from `eth_getBlockReceipts`. Use an endpoint
+   with historical receipt coverage when the deployment is outside the provider's retention window.
 5. Build from the repo root: `pnpm install && pnpm build`, or set the Vercel root directory to `apps/web`.
+6. After deploying, open `/activity?type=project` and check that project #1 links to its
+   [BscScan transaction](https://bscscan.com/tx/0x0b9cf02d7ab18acccddd04c255f90d61d8cee3246fff2e3fa0e0e97f2790c77a).
+   Open **Decode transaction** to see the protocol event and **Check record** to see the current project status.

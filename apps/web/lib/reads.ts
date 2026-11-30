@@ -1,12 +1,15 @@
 import 'server-only'
 import {
   createPublicClient,
+  encodeEventTopics,
+  fallback,
   getAddress,
   http,
   isAddress,
   parseAbiItem,
   type Address,
   type Hex,
+  type Log,
   type PublicClient,
 } from 'viem'
 import {
@@ -31,7 +34,7 @@ import {
   type ProfileMetadata,
   type ProjectMetadata,
 } from '@skillproof/shared'
-import { deployedContracts, publicEnv, type DeployedContracts } from './env'
+import { deployedContracts, isLocalRpc, publicEnv, type DeployedContracts } from './env'
 import { metadataStore } from './metadata-store'
 
 // ---------------------------------------------------------------------------
@@ -52,14 +55,46 @@ export function client(): PublicClient {
   return _client
 }
 
-/** Some public RPCs (incl. bsc-dataseed) reject eth_getLogs, so logs get their own endpoint. */
+const PUBLIC_LOGS_RPC = 'https://bsc-rpc.publicnode.com'
+const BNB_RPC = 'https://bsc-dataseed.bnbchain.org'
+const stateRpc = process.env.BSC_MAINNET_RPC_URL || publicEnv.rpcUrl
+const localRpc = isLocalRpc || /localhost|127\.0\.0\.1/.test(stateRpc)
+
+function eventTransport(url: string) {
+  return http(url, { timeout: 4000, retryCount: 0 })
+}
+
+/** Some public RPCs reject eth_getLogs or omit historical results. */
 let _logsClient: PublicClient | null = null
 function logsClient(): PublicClient {
   if (!_logsClient) {
-    const url = process.env.BSC_LOGS_RPC_URL || process.env.BSC_MAINNET_RPC_URL || publicEnv.rpcUrl
-    _logsClient = createPublicClient({ chain, transport: http(url, { timeout: 15_000, retryCount: 2 }) }) as PublicClient
+    const urls = localRpc
+      ? [stateRpc]
+      : [process.env.BSC_LOGS_RPC_URL || PUBLIC_LOGS_RPC, PUBLIC_LOGS_RPC, stateRpc]
+    const transports = [...new Set(urls)].map(eventTransport)
+    _logsClient = createPublicClient({ chain, transport: fallback(transports, { retryCount: 0 }) }) as PublicClient
   }
   return _logsClient
+}
+
+const receiptsClients = (localRpc ? [stateRpc] : [...new Set([stateRpc, BNB_RPC, PUBLIC_LOGS_RPC])])
+  .map((url) => createPublicClient({ chain, transport: eventTransport(url) }))
+
+async function blockReceiptLogs(blockNumber: bigint) {
+  for (const rpc of receiptsClients) {
+    const receipts = await rpc.getBlockReceipts({ blockNumber }).catch(() => null)
+    // An RPC may return an empty array for a historical block outside its retention window.
+    if (receipts?.length) return receipts.flatMap((receipt) => receipt.logs)
+  }
+  return []
+}
+
+export async function findTransactionReceipt(hash: Hex) {
+  for (const rpc of receiptsClients) {
+    const receipt = await rpc.getTransactionReceipt({ hash }).catch(() => null)
+    if (receipt) return receipt
+  }
+  return null
 }
 
 export function contracts(): DeployedContracts {
@@ -286,15 +321,18 @@ export interface CredentialView {
 
 const ZERO = '0x0000000000000000000000000000000000000000'
 
+export async function readAgentIdBalance(address: Address): Promise<bigint> {
+  return client().readContract({
+    address: publicEnv.agentId,
+    abi: agentIdAbi,
+    functionName: 'balanceOf',
+    args: [address],
+  })
+}
+
 export async function isAgentIdHolder(address: Address): Promise<boolean> {
   try {
-    const bal = await client().readContract({
-      address: publicEnv.agentId,
-      abi: agentIdAbi,
-      functionName: 'balanceOf',
-      args: [address],
-    })
-    return bal > 0n
+    return (await readAgentIdBalance(address)) > 0n
   } catch {
     return false
   }
@@ -760,21 +798,40 @@ export const RECORD_EVENTS = {
 export type RecordEventKind = keyof typeof RECORD_EVENTS
 
 const txCache = new Map<string, Hex>()
+const txLookups = new Map<string, Promise<Hex | null>>()
+
 export async function findRecordTx(kind: RecordEventKind, id: bigint, block: bigint): Promise<Hex | null> {
   const key = `${kind}:${id}:${block}`
   const hit = txCache.get(key)
   if (hit) return hit
+  const pending = txLookups.get(key)
+  if (pending) return pending
+  const lookup = lookupRecordTx(kind, id, block).then((hash) => {
+    if (hash) {
+      if (txCache.size >= 4096) txCache.delete(txCache.keys().next().value!)
+      txCache.set(key, hash)
+    }
+    return hash
+  }).finally(() => txLookups.delete(key))
+  txLookups.set(key, lookup)
+  return lookup
+}
+
+async function lookupRecordTx(kind: RecordEventKind, id: bigint, block: bigint): Promise<Hex | null> {
   const spec = RECORD_EVENTS[kind]
-  const logs = await logsClient().getLogs({
-    address: contracts()[spec.contract],
-    event: spec.event,
-    args: { [spec.arg]: id } as never,
-    fromBlock: block,
-    toBlock: block,
-  })
-  const tx = logs[0]?.transactionHash ?? null
-  if (tx) txCache.set(key, tx) // immutable once mined
-  return tx
+  const address = contracts()[spec.contract]
+  const args = { [spec.arg]: id } as never
+  const [eventTopic, idTopic] = encodeEventTopics({ abi: [spec.event], args })
+  const logs = await logsClient().getLogs({ address, event: spec.event, args, fromBlock: block, toBlock: block }).catch(() => [])
+  function match(logs: readonly Log[]) {
+    const matches = logs.filter((log) => (
+      log.blockNumber === block && !log.removed && log.address.toLowerCase() === address.toLowerCase() &&
+      log.topics[0] === eventTopic && log.topics[1] === idTopic && log.transactionHash
+    )).sort((a, b) => (a.logIndex ?? 0) - (b.logIndex ?? 0))
+    // The profile's current version points to the latest update, even when two share a block.
+    return (kind === 'profile-updated' ? matches.at(-1) : matches[0])?.transactionHash ?? null
+  }
+  return match(logs) ?? match(await blockReceiptLogs(block))
 }
 
 // ---------------------------------------------------------------------------

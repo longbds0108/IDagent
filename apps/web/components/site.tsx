@@ -82,6 +82,7 @@ export function SiteFooter() {
           <h4>NAVIGATE</h4>
           <ul>
             <li><Link href="/">HOME</Link></li>
+            <li><Link href="/review">REVIEW A CONTRIBUTION</Link></li>
             {NAV.map(([href, label]) => (
               <li key={href}><Link href={href}>{label}</Link></li>
             ))}

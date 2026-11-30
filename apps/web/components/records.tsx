@@ -31,11 +31,15 @@ export function ProjectCard({
   attestations = [],
   actions,
   endorseHref,
+  reviewHref,
+  revisionHref,
 }: {
   project: ProjectView
   attestations?: AttestationView[]
   actions?: ReactNode
   endorseHref?: string
+  reviewHref?: string
+  revisionHref?: (id: string) => string
 }) {
   const m = project.meta.data
   const c = deployedContracts()
@@ -83,12 +87,12 @@ export function ProjectCard({
         ) : null}
         {project.supersedes !== '0' ? (
           <p className="text-[12.5px] text-ink-3">
-            Revision of <a className="underline" href={`#project-${project.supersedes}`}>project #{project.supersedes}</a>
+            Revision of <a className="underline" href={revisionHref?.(project.supersedes) ?? `#project-${project.supersedes}`}>project #{project.supersedes}</a>
           </p>
         ) : null}
         {project.supersededBy !== '0' ? (
           <p className="text-[12.5px] text-ink-3">
-            Superseded by <a className="underline" href={`#project-${project.supersededBy}`}>project #{project.supersededBy}</a>. The original
+            Superseded by <a className="underline" href={revisionHref?.(project.supersededBy) ?? `#project-${project.supersededBy}`}>project #{project.supersededBy}</a>. The original
             evidence hash below stays bound to this record.
           </p>
         ) : null}
@@ -106,6 +110,8 @@ export function ProjectCard({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line px-5 py-3 sm:px-6">
         <span className="sp-label">ADDED {formatDate(project.createdAt).toUpperCase()}</span>
         <TxLink kind="project-added" id={project.id} block={project.createdBlock} />
+        {project.status === 'superseded' ? <TxLink kind="project-superseded" id={project.id} block={project.closedBlock} label="View revision transaction" /> : null}
+        {project.status === 'revoked' ? <TxLink kind="project-revoked" id={project.id} block={project.closedBlock} label="View revocation" /> : null}
         {c ? (
           <InspectEvidence
             contract={c.projectRegistry}
@@ -121,6 +127,7 @@ export function ProjectCard({
             ]}
           />
         ) : null}
+        {reviewHref ? <Link href={reviewHref} className="font-mono text-[10.5px] uppercase text-ink-2 underline underline-offset-4 hover:text-peer">Review contribution ↗</Link> : null}
         {endorseHref && project.status === 'active' ? (
           <Link href={endorseHref} className="ml-auto font-mono text-[10.5px] uppercase tracking-[0.04em] text-peer underline decoration-accent underline-offset-4 hover:text-ink">
             Attest to this project ↗

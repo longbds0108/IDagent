@@ -23,7 +23,7 @@ function RequestLink() {
   const key = normalizeKey(skill)
   const url =
     typeof window !== 'undefined' && projectId
-      ? `${window.location.origin}/dashboard/endorsements?profile=${b.profile.id}&project=${projectId}${key ? `&skill=${encodeURIComponent(key)}` : ''}`
+      ? `${window.location.origin}/review?profile=${b.profile.id}&project=${projectId}${key ? `&skill=${encodeURIComponent(key)}` : ''}`
       : ''
   const project = active.find((p) => p.id === projectId)
   return (
@@ -55,7 +55,7 @@ function RequestLink() {
           </button>
         </div>
       ) : null}
-      <p className="text-[12px] text-ink-3">Send this to someone who saw the work. They need their own Agent ID to sign.</p>
+      <p className="text-[12px] text-ink-3">Send this to someone who saw the work. They can review the evidence and sign with their own Agent ID.</p>
     </div>
   )
 }

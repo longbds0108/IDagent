@@ -190,6 +190,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
             project={pr}
             attestations={byProject.get(pr.id)}
             endorseHref={`/dashboard/endorsements?profile=${p.id}&project=${pr.id}`}
+            reviewHref={`/review?profile=${p.id}&project=${pr.id}`}
           />
         ))}
         {history.length ? (
@@ -199,7 +200,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
             </summary>
             <div className="mt-4 space-y-4">
               {history.map((pr) => (
-                <ProjectCard key={pr.id} project={pr} attestations={byProject.get(pr.id)} />
+                <ProjectCard key={pr.id} project={pr} attestations={byProject.get(pr.id)} reviewHref={`/review?profile=${p.id}&project=${pr.id}`} />
               ))}
             </div>
           </details>

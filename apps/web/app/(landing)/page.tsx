@@ -10,7 +10,7 @@ import { protocolStats, type ProtocolStats } from '@/lib/reads'
 export const revalidate = 30
 
 const PRINCIPLES = [
-  ['01', 'Agent ID gated', 'Only Agent ID holders can write to the contracts.'],
+  ['01', 'Agent ID gated', 'The contracts check Agent ID when builders publish evidence and peers sign.'],
   ['02', 'Your .ai, verified', 'Bind your name.ai and the registry checks ownerOf on-chain. No reverse-lookup API, no guessing'],
   ['03', 'Evidence, hashed', 'Metadata is canonical JSON anchored by keccak256. Anyone can re-hash it and compare'],
   ['04', 'Revise, never rewrite', 'A revision is a new record. The original evidence hash stays bound to the original, forever'],
@@ -110,12 +110,12 @@ function Action({ href, children }: { href: string; children: React.ReactNode })
 export default async function Landing() {
   const stats = await loadStats()
   const c = deployedContracts()
-  const statRows: [string, number | undefined][] = [
-    ['PROFILES', stats?.profiles],
-    ['PROJECTS', stats?.projects],
-    ['ATTESTATIONS', stats?.attestations],
-    ['CREDENTIALS', stats?.credentials],
-    ['ACTIVE ISSUERS', stats?.issuers],
+  const statRows: [string, number | undefined, string][] = [
+    ['PROFILES', stats?.profiles, '/activity?type=profile'],
+    ['PROJECTS', stats?.projects, '/activity?type=project'],
+    ['ATTESTATIONS ISSUED', stats?.attestations, '/activity?type=attestation'],
+    ['CREDENTIALS ISSUED', stats?.credentials, '/activity?type=credential'],
+    ['ACTIVE ISSUERS', stats?.issuers, '/organizations'],
   ]
 
   return (
@@ -139,6 +139,7 @@ export default async function Landing() {
           <div className="sp-hero__actions sp-rise sp-rise--3">
             <Action href="/dashboard">CREATE YOUR PROFILE</Action>
             <Link href="/builders">EXPLORE BUILDERS</Link>
+            <Link href="/review">REVIEW A CONTRIBUTION</Link>
             <Link href="/verify">VERIFY A RECORD</Link>
           </div>
         </div>
@@ -157,11 +158,11 @@ export default async function Landing() {
             <br />
             profile
           </h2>
-          <p>Never merged into one green tick. Counters are read live from the deployed contracts</p>
+          <p>Open a count to inspect its on-chain records. Issued totals include records that were later revoked.</p>
           <dl className="sp-stats">
-            {statRows.map(([k, v]) => (
+            {statRows.map(([k, v, href]) => (
               <div key={k}>
-                <dt>{k}</dt>
+                <dt><Link className="underline underline-offset-4 hover:text-peer" href={href}>{k}</Link></dt>
                 <dd>{v === undefined ? '—' : v.toLocaleString('en-US')}</dd>
               </div>
             ))}

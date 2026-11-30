@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { TxLink } from '@/components/links'
+import { Suspense } from 'react'
+import { TxLink, TxProofLinks } from '@/components/links'
 import { Empty, Notice, PageHero, StatStrip } from '@/components/ui/card'
 import { buttonClass } from '@/components/ui/button'
 import { deployedContracts } from '@/lib/env'
 import { activityFeed, type ActivityItem, type ActivityKind } from '@/lib/insights'
+import { findRecordTx } from '@/lib/reads'
 import { cn, shortAddress } from '@/lib/utils'
 
 export const metadata: Metadata = { title: 'Activity' }
@@ -33,6 +35,14 @@ function when(t: number) {
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`
 }
 
+async function ActivityTransaction({ event }: { event: ActivityItem }) {
+  if (!event.tx || !event.block) return null
+  const { kind, id } = event.tx
+  const hash = await findRecordTx(kind, BigInt(id), BigInt(event.block)).catch(() => null)
+  if (hash) return <TxProofLinks hash={hash} showVerify />
+  return <TxLink kind={kind} id={id} block={event.block} showVerify />
+}
+
 export default async function Activity({
   searchParams,
 }: {
@@ -42,7 +52,7 @@ export default async function Activity({
   const type = (KINDS.some(([k]) => k === sp.type) ? sp.type : 'all') as ActivityKind | 'all'
   const action = sp.action === 'revoked' ? 'revoked' : sp.action === 'created' ? 'created' : 'all'
   const q = (sp.q ?? '').trim().toLowerCase()
-  const page = Math.max(1, Number(sp.page) || 1)
+  const requestedPage = Math.max(1, Math.floor(Number(sp.page) || 1))
 
   let feed: ActivityItem[] = []
   let failed = !deployedContracts()
@@ -64,6 +74,7 @@ export default async function Activity({
     return true
   })
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const page = Math.min(pages, requestedPage)
   const shown = filtered.slice((page - 1) * PAGE, page * PAGE)
   const qs = (o: Record<string, string | number>) => {
     const p = new URLSearchParams({ ...(type !== 'all' ? { type } : {}), ...(action !== 'all' ? { action } : {}), ...(q ? { q } : {}) })
@@ -86,15 +97,15 @@ export default async function Activity({
             that happened
           </>
         }
-        lede="Every contract event, newest first."
+        lede="Profile, project, attestation and credential activity. Open the transaction to see its event and verify the record for its current status."
         className="!pt-8 sm:!pt-12"
       />
       <StatStrip
         items={[
-          { label: 'EVENTS', value: feed.length },
-          { label: 'PROFILES', value: feed.filter((e) => e.kind === 'profile' && e.action === 'created').length },
-          { label: 'ATTESTATIONS', value: feed.filter((e) => e.kind === 'attestation' && e.action === 'issued').length, tone: 'text-peer' },
-          { label: 'REVOCATIONS', value: feed.filter((e) => e.action === 'revoked').length, tone: 'text-bad' },
+          { label: 'EVENTS', value: failed ? '—' : feed.length },
+          { label: 'PROFILES', value: failed ? '—' : feed.filter((e) => e.kind === 'profile' && e.action === 'created').length },
+          { label: 'ATTESTATIONS', value: failed ? '—' : feed.filter((e) => e.kind === 'attestation' && e.action === 'issued').length, tone: 'text-peer' },
+          { label: 'CREDENTIALS', value: failed ? '—' : feed.filter((e) => e.kind === 'credential' && e.action === 'issued').length, tone: 'text-issuer' },
         ]}
       />
 
@@ -141,7 +152,7 @@ export default async function Activity({
         {shown.length ? (
           <ol className="divide-y divide-line border-y border-line">
             {shown.map((e) => (
-              <li key={e.key} className="grid gap-x-6 gap-y-1 py-4 md:grid-cols-[170px_190px_minmax(0,1fr)_auto] md:items-center">
+              <li key={e.key} className="grid gap-x-5 gap-y-2 py-4 md:grid-cols-[150px_150px_minmax(0,1fr)] md:items-start">
                 <span className="font-mono text-[11px] text-ink-3">{when(e.t)}</span>
                 <span className={cn('font-mono text-[10.5px] uppercase tracking-[0.05em]', KIND_TONE[e.kind])}>
                   {e.kind} · {e.action}
@@ -150,14 +161,18 @@ export default async function Activity({
                   {e.title}
                   {e.actor ? <span className="ml-2 font-mono text-[11px] text-ink-3">{shortAddress(e.actor)}</span> : null}
                 </span>
-                <span className="flex flex-wrap gap-x-4 gap-y-1">
-                  {e.tx && e.block ? <TxLink kind={e.tx.kind} id={e.tx.id} block={e.block} label="Tx" /> : null}
+                <span className="flex flex-wrap gap-x-4 gap-y-1 md:col-start-3">
+                  {e.tx && e.block ? (
+                    <Suspense fallback={<span className="sp-label">Finding transaction…</span>}>
+                      <ActivityTransaction event={e} />
+                    </Suspense>
+                  ) : null}
                   {e.verify ? (
                     <Link
                       href={`/verify?q=${encodeURIComponent(e.verify)}`}
                       className="font-mono text-[10.5px] uppercase tracking-[0.04em] text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-peer"
                     >
-                      Verify
+                      {e.kind === 'issuer' ? 'Check issuer address' : 'Check record'}
                     </Link>
                   ) : null}
                 </span>
@@ -173,7 +188,7 @@ export default async function Activity({
           </div>
         ) : null}
         <p className="sp-label mt-6 !normal-case !tracking-normal">
-          Profile updates show the latest version only; every intermediate version is still visible as events in the Verification Center.
+          Profile updates and issuer approvals show the latest state change saved by each registry.
         </p>
       </div>
     </div>

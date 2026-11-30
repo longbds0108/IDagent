@@ -16,6 +16,7 @@ import {
   listProfiles,
   protocolStats,
   swr,
+  type RecordEventKind,
   type AttestationView,
   type CredentialView,
   type IssuerView,
@@ -108,7 +109,7 @@ export interface ActivityItem {
   actor: Address | null
   profileId: string | null
   verify: string | null
-  tx: { kind: string; id: string } | null
+  tx: { kind: RecordEventKind; id: string } | null
 }
 
 async function all<T>(count: number, fetch: (id: bigint) => Promise<T | null>): Promise<T[]> {
@@ -146,6 +147,8 @@ async function buildActivity(): Promise<ActivityItem[]> {
     items.push({ key: `j${pr.id}a`, t: pr.createdAt, block: pr.createdBlock, kind: 'project', action: pr.supersedes !== '0' ? 'revised' : 'added', title: `${name.get(pr.profileId)} ${pr.supersedes !== '0' ? 'revised' : 'added'} “${title}”`, actor: pr.creator, profileId: pr.profileId, verify: `project:${pr.id}`, tx: { kind: 'project-added', id: pr.id } })
     if (pr.status === 'revoked')
       items.push({ key: `j${pr.id}r`, t: pr.closedAt, block: pr.closedBlock, kind: 'project', action: 'revoked', title: `${name.get(pr.profileId)} revoked “${title}”`, actor: pr.creator, profileId: pr.profileId, verify: `project:${pr.id}`, tx: { kind: 'project-revoked', id: pr.id } })
+    if (pr.status === 'superseded')
+      items.push({ key: `j${pr.id}s`, t: pr.closedAt, block: pr.closedBlock, kind: 'project', action: 'superseded', title: `“${title}” was replaced by project #${pr.supersededBy}`, actor: pr.creator, profileId: pr.profileId, verify: `project:${pr.id}`, tx: { kind: 'project-superseded', id: pr.id } })
   }
   for (const a of attestations) {
     const who = a.issuerLabel ? `${a.issuerLabel}.ai` : `${a.issuer.slice(0, 6)}…${a.issuer.slice(-4)}`
