@@ -103,6 +103,13 @@ export function ConnectPanel() {
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Method 1: the user pastes the agent's address. The server returns a short login message to sign.
+  const [address, setAddress] = useState('')
+  const [login, setLogin] = useState<{ challenge: string; command: string } | null>(null)
+  const [signature, setSignature] = useState('')
+  const [addressBusy, setAddressBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [copiedCommand, setCopiedCommand] = useState(false)
 
   // One prompt per tab, kept across reloads. A new one after expiry or 10 idle minutes.
   useEffect(() => {
@@ -184,6 +191,78 @@ export function ConnectPanel() {
     }
   }
 
+  async function startWithAddress() {
+    if (!pending) return
+    const addr = address.trim()
+    if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) {
+      setError('Enter a valid 0x address (42 characters).')
+      return
+    }
+    setError(null)
+    setSent(false)
+    setAddressBusy(true)
+    try {
+      // The same secret hash as the prompt, so the page's status check also sees this login.
+      const secretHash = await loginSecretHash(pending.secret)
+      const r = await fetch('/api/auth/challenge', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ address: addr, secretHash }),
+      })
+      const body = await r.json().catch(() => null)
+      if (!r.ok || typeof body?.challenge !== 'string' || typeof body?.command !== 'string') {
+        setError(body?.error ?? 'Could not start sign-in. Try again.')
+        return
+      }
+      setLogin({ challenge: body.challenge, command: body.command })
+      setSignature('')
+    } catch {
+      setError('Network error. Try again.')
+    } finally {
+      setAddressBusy(false)
+    }
+  }
+
+  async function submitSignature() {
+    if (!login) return
+    const sig = signature.trim()
+    if (!sig) {
+      setError('Paste the signature the agent returned.')
+      return
+    }
+    setError(null)
+    setAddressBusy(true)
+    try {
+      const r = await fetch('/api/auth/complete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ challenge: login.challenge, signature: sig }),
+      })
+      const body = await r.json().catch(() => null)
+      if (!r.ok) {
+        setError(body?.error ?? 'The signature was not accepted. Ask your agent for the signature again.')
+        return
+      }
+      // Approved. The status check below opens the session within a few seconds.
+      setSent(true)
+    } catch {
+      setError('Network error. Try again.')
+    } finally {
+      setAddressBusy(false)
+    }
+  }
+
+  async function copyLoginCommand() {
+    if (!login) return
+    try {
+      await navigator.clipboard.writeText(login.command)
+      setCopiedCommand(true)
+      setTimeout(() => setCopiedCommand(false), 2000)
+    } catch {
+      setError('Copy failed. Select the command and copy it by hand.')
+    }
+  }
+
   return (
     <section className="sp-panel mx-auto max-w-2xl p-6 sm:p-8">
       <p className="sp-label">CONNECT</p>
@@ -192,6 +271,80 @@ export function ConnectPanel() {
 
       {error ? <p className="mt-4 text-[13px] text-bad">{error}</p> : null}
 
+      <div className="mt-6">
+        <p className="sp-label">Method 1 · Your address</p>
+        <label htmlFor="agent-address" className="mt-3 block text-[14px] text-ink-2">
+          Agentic Wallet address (BSC 56)
+        </label>
+        <input
+          id="agent-address"
+          aria-label="Agentic Wallet address"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          placeholder="0x…"
+          autoComplete="off"
+          spellCheck={false}
+          className="box-field mt-2 w-full font-mono text-[14px]"
+        />
+        <button type="button" onClick={startWithAddress} disabled={!pending || addressBusy} className="sp-action mt-3 w-full disabled:opacity-40">
+          <span>{addressBusy && !login ? 'CHECKING…' : 'CONNECT'}</span>
+          <span className="sp-action__icon" aria-hidden>
+            ↗
+          </span>
+        </button>
+
+        {login ? (
+          <div className="mt-5 space-y-3 border-t border-line pt-5">
+            {sent ? (
+              <p className="font-mono text-[12px] uppercase tracking-[0.04em] text-peer" role="status">
+                Signature received. Signing you in…
+              </p>
+            ) : (
+              <>
+                <p className="text-[14px] leading-relaxed text-ink-2">
+                  1. Paste this command to your agent. It asks you to approve in the Binance App. Needs Developer Mode on (Agentic Wallet → Settings).
+                </p>
+                <pre
+                  aria-label="Agent sign command"
+                  className="max-h-40 overflow-auto whitespace-pre-wrap break-all border border-line bg-bg p-3 font-mono text-[11.5px] text-ink-2"
+                >
+                  {login.command}
+                </pre>
+                <button type="button" onClick={copyLoginCommand} className="sp-action w-full">
+                  <span>{copiedCommand ? 'COPIED ✓' : 'COPY COMMAND'}</span>
+                  <span className="sp-action__icon" aria-hidden>
+                    ⧉
+                  </span>
+                </button>
+                <p className="text-[14px] leading-relaxed text-ink-2">2. When your agent returns the signature, paste it here.</p>
+                <input
+                  aria-label="Signature"
+                  value={signature}
+                  onChange={(e) => setSignature(e.target.value)}
+                  placeholder="0x… signature"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="box-field w-full font-mono text-[13px]"
+                />
+                <button type="button" onClick={submitSignature} disabled={addressBusy || !signature.trim()} className="sp-action w-full disabled:opacity-40">
+                  <span>{addressBusy ? 'CHECKING…' : 'SIGN IN'}</span>
+                  <span className="sp-action__icon" aria-hidden>
+                    ↗
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-8 flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-3" aria-hidden>
+        <span className="h-px flex-1 bg-line" />
+        or
+        <span className="h-px flex-1 bg-line" />
+      </div>
+
+      <p className="mt-8 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-3">Method 2 · Copy a prompt</p>
       <p className="mt-6 text-[14px] leading-relaxed text-ink-2">
         Copy this prompt and paste it to your AI agent (Binance AI Pro, or any agent with the <code className="font-mono text-peer">baw</code> CLI
         and an Agentic Wallet). It finds your address and signs. This page signs you in when it is done.
