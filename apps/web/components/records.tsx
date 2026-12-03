@@ -182,6 +182,7 @@ export function AttestationRow({
         )}{' '}
         (<AddressLink address={a.issuer} />)
         {a.note.data ? <> · {a.note.data.relationship}</> : null}
+        <span className="text-ink-3"> · Agent ID checked by the contract when it was signed</span>
         {a.revoked ? <> · revoked {formatDate(a.revokedAt)}</> : null}
       </p>
       {a.note.data?.comment ? <p className="mt-2 border-l border-line-strong pl-3 font-display text-[15px] italic text-ink">“{a.note.data.comment}”</p> : null}

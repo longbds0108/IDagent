@@ -377,8 +377,15 @@ await step('W: make an attestation request link', async () => {
   expect(/profile=\d+&project=\d+&skill=solidity/.test(requestLink), `bad link ${requestLink}`)
   return requestLink.replace(APP, '')
 }, w)
+/** The request link opens the review. The reviewer then opens the attestation form from it, as a person would. */
+async function openAttestFromReview(page, reviewLink) {
+  await page.goto(reviewLink)
+  await page.getByRole('link', { name: /Attest to this project/ }).first().click()
+  await page.waitForURL(/dashboard\/endorsements/, { timeout: 15_000 })
+}
+
 await step('W: cannot attest to own profile', async () => {
-  await w.goto(requestLink)
+  await openAttestFromReview(w, requestLink)
   await w.getByText(/cannot attest to your own profile/).waitFor({ timeout: 15_000 })
   expect(await w.getByRole('button', { name: 'Sign attestation on-chain' }).isDisabled(), 'self-attest button should be blocked')
 }, w)
@@ -388,18 +395,25 @@ const x = await persona(browser, 'X')
 let attestationTx = ''
 await step('X: connect and sign a peer attestation from the request link', async () => {
   await connect(x, DEV.x.address)
-  await x.goto(requestLink)
+  await openAttestFromReview(x, requestLink)
   await x.getByText(/Attesting for/).waitFor({ timeout: 15_000 })
   await x.getByLabel('Your relationship to this work').selectOption('reviewer')
   await x.getByLabel(/What you witnessed/).fill('Reviewed the contracts line by line.')
   attestationTx = await walletAction(x, 'Sign attestation on-chain')
 }, x)
+await step('Review: a fresh browser sees the signed attestation', async () => {
+  const fresh = await browser.newContext({ viewport: { width: 1400, height: 1000 } })
+  const p = await fresh.newPage()
+  await p.goto(requestLink)
+  await p.getByText(/1 distinct Agent ID wallet has an unrevoked attestation/).waitFor({ timeout: 20_000 })
+  await fresh.close()
+}, x)
 await step('X: duplicate attestation is blocked', async () => {
-  await x.goto(requestLink)
+  await openAttestFromReview(x, requestLink)
   await x.getByText(/already have active attestation/).waitFor({ timeout: 15_000 })
 }, x)
 await step('X: second skill on the same project is allowed', async () => {
-  await x.goto(requestLink.replace('skill=solidity', 'skill=next.js'))
+  await openAttestFromReview(x, requestLink.replace('skill=solidity', 'skill=next.js'))
   await x.getByText(/Attesting for/).waitFor({ timeout: 15_000 })
   await walletAction(x, 'Sign attestation on-chain')
 }, x)
@@ -429,7 +443,7 @@ await step('A: a transaction that is not the prepared one is rejected', async ()
   await a.getByText(/different transaction/).waitFor({ timeout: 20_000 })
 }, a)
 await step('A: attest to W’s project', async () => {
-  await a.goto(requestLink)
+  await openAttestFromReview(a, requestLink)
   await a.getByText(/Attesting for/).waitFor({ timeout: 15_000 })
   await walletAction(a, 'Sign attestation on-chain')
 }, a)

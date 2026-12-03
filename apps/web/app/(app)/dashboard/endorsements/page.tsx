@@ -163,7 +163,13 @@ function Inner() {
                   a={a}
                   actions={
                     a.active && a.issuer.toLowerCase() === address?.toLowerCase() ? (
-                      <ActionRunner compact variant="danger" label="Revoke" prepare={async () => ({ action: 'revokeAttestation', attestationId: BigInt(a.id) })} />
+                      <ActionRunner
+                        compact
+                        variant="danger"
+                        label="Revoke"
+                        requiresAgentId={false}
+                        prepare={async () => ({ action: 'revokeAttestation', attestationId: BigInt(a.id) })}
+                      />
                     ) : null
                   }
                 />

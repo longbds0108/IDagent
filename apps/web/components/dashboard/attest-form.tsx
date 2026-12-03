@@ -1,12 +1,17 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { normalizeKey, relationships } from '@skillproof/shared'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { normalizeKey, relationships, skillAttestationAbi } from '@skillproof/shared'
+import type { Address } from 'viem'
 import { ActionRunner } from '@/components/action-runner'
+import { AddressLink } from '@/components/links'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Notice } from '@/components/ui/card'
 import { useIdentity } from '@/components/wallet/identity'
+import { attestationKeyOf } from '@/lib/attestation-check'
 import { uploadMetadata } from '@/lib/client-api'
+import { deployedContracts } from '@/lib/env'
+import { publicClient } from '@/lib/public-client'
 import { useIssued, useProfileBundle } from './hooks'
 
 export function AttestForm({ initial }: { initial: { profile?: string; project?: string; skill?: string } }) {
@@ -37,6 +42,30 @@ export function AttestForm({ initial }: { initial: { profile?: string; project?:
   useEffect(() => {
     if (!projectId && active.length === 1) setProjectId(active[0]!.id)
   }, [active, projectId])
+
+  // The active attestation for this signer, profile, project version and skill, read before signing.
+  // Watching for a change from this value means an old attestation can never count as the new one.
+  const contracts = deployedContracts()
+  const baseline = useRef<bigint>(0n)
+  const reviewHref = b && project && skillKey
+    ? `/review?${new URLSearchParams({ profile: b.profile.id, project: project.id, skill: skillKey })}`
+    : undefined
+
+  async function readActive(): Promise<bigint> {
+    if (!contracts || !address || !b || !project || !skillKey) return 0n
+    return publicClient.readContract({
+      address: contracts.attestationRegistry,
+      abi: skillAttestationAbi,
+      functionName: 'activeAttestationByKey',
+      args: [attestationKeyOf(address as Address, BigInt(b.profile.id), BigInt(project.id), skillKey)],
+    })
+  }
+
+  async function prepare() {
+    const { hash } = await uploadMetadata('attestation', { relationship, comment })
+    baseline.current = await readActive()
+    return { action: 'attest' as const, profileId: BigInt(b!.profile.id), projectId: BigInt(project!.id), skill: skillKey!, metadataHash: hash }
+  }
 
   return (
     <div className="space-y-4">
@@ -85,6 +114,28 @@ export function AttestForm({ initial }: { initial: { profile?: string; project?:
       </Field>
       {isSelf ? <Notice tone="bad">You cannot attest to your own profile; the contract rejects self-attestation.</Notice> : null}
       {duplicate ? <Notice tone="warn">You already have active attestation #{duplicate.id} for this project and skill. Revoke it first to re-issue.</Notice> : null}
+      {b && project && skillKey ? (
+        <dl className="box-field grid gap-x-4 gap-y-2 p-4 text-[13.5px] sm:grid-cols-[150px_1fr]">
+          <dt className="text-ink-3">You are signing</dt>
+          <dd>
+            That you observed <strong>{skillKey}</strong> on <strong>{project.meta.data?.title ?? `project #${project.id}`}</strong>, version #{project.id}.
+          </dd>
+          <dt className="text-ink-3">For builder</dt>
+          <dd>
+            {b.profile.meta.data?.displayName ?? `Profile #${b.profile.id}`} · profile #{b.profile.id} · <AddressLink address={b.profile.owner} />
+          </dd>
+          <dt className="text-ink-3">Relationship</dt>
+          <dd>{relationship}</dd>
+          <dt className="text-ink-3">Public note</dt>
+          <dd>{comment.trim() || 'None'}</dd>
+          <dt className="text-ink-3">Signed from</dt>
+          <dd>
+            <AddressLink address={address ?? ''} />
+          </dd>
+        </dl>
+      ) : (
+        <Notice>Pick a builder, a project version and a skill. The summary of what you sign appears here.</Notice>
+      )}
       <Notice>
         You are signing a public statement from your own address. It proves that you signed it, not that it is true. You can
         revoke it later, but the history stays visible.
@@ -92,10 +143,12 @@ export function AttestForm({ initial }: { initial: { profile?: string; project?:
       <ActionRunner
         label="Sign attestation on-chain"
         disabled={!b || !project || !skillKey || isSelf || !!duplicate}
-        prepare={async () => {
-          const { hash } = await uploadMetadata('attestation', { relationship, comment })
-          return { action: 'attest', profileId: BigInt(b!.profile.id), projectId: BigInt(project!.id), skill: skillKey!, metadataHash: hash }
+        prepare={prepare}
+        detect={async () => {
+          const now = await readActive()
+          return now > 0n && now !== baseline.current
         }}
+        returnLink={reviewHref ? { href: reviewHref, label: 'Back to the review' } : undefined}
       />
     </div>
   )

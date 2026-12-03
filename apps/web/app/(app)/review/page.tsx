@@ -64,8 +64,11 @@ async function Review({ refValue, projectId, skillInput }: { refValue: string; p
           <AddressLink address={profile.owner} />
         </div>
         <p className="text-sm text-ink-2">
-          Agent ID · <strong className="text-ink">{held}</strong>
+          Agent ID at registration: <strong className="text-ink">checked by the contract</strong>
           {profile.agentLabel ? <> · {profile.agentLabel}.ai bound on-chain</> : null}
+        </p>
+        <p className="text-sm text-ink-2">
+          Current balance (not the same as at registration): <strong className="text-ink">{held}</strong>
         </p>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-2">
           The profile registry checked the builder’s Agent ID at registration. The status above comes from a current

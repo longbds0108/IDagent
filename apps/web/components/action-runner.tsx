@@ -1,6 +1,7 @@
 'use client'
 
 import { useQueryClient } from '@tanstack/react-query'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { isHex, type Hex } from 'viem'
@@ -11,6 +12,7 @@ import { Notice } from '@/components/ui/card'
 import { useIdentity } from '@/components/wallet/identity'
 import { useToast } from '@/components/toast'
 import { deployedContracts, publicEnv, isLocalRpc } from '@/lib/env'
+import { hasAttestationEvent } from '@/lib/attestation-check'
 import { publicClient } from '@/lib/public-client'
 import { explainError } from '@/lib/errors'
 import { toJsonSafe } from '@/lib/utils'
@@ -48,6 +50,8 @@ export function ActionRunner({
   onConfirmed,
   compact,
   detect,
+  returnLink,
+  requiresAgentId = true,
 }: {
   prepare: () => Promise<SkillProofAction>
   label?: string
@@ -57,6 +61,10 @@ export function ActionRunner({
   compact?: boolean
   /** Resolves true once the change is on-chain. Polled while the agent is working. */
   detect?: () => Promise<boolean>
+  /** Shown after success, e.g. back to the review the user came from. */
+  returnLink?: { href: string; label: string }
+  /** False for actions any owner may take, such as revoking a past attestation. */
+  requiresAgentId?: boolean
 }) {
   const { address, account } = useIdentity()
   const qc = useQueryClient()
@@ -198,7 +206,7 @@ export function ActionRunner({
   }
 
   /** Check a transaction hash the user pasted. Errors stay next to the field, so the box stays on screen. */
-  async function track(hash: Hex, expect: { to: string; data: Hex }) {
+  async function track(hash: Hex, expect: { to: string; data: Hex; action: SkillProofAction }) {
     finishedRef.current = false
     setTrackError(null)
     setTrackBusy(true)
@@ -220,6 +228,21 @@ export function ActionRunner({
       }
       const r = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000 })
       if (r.status === 'success') {
+        // The call matched, and the chain confirmed it. For an attestation, also check the event it must emit.
+        const act = expect.action
+        if (act.action === 'attest' && contracts) {
+          const emitted = hasAttestationEvent(r.logs, contracts.attestationRegistry, {
+            issuer: address!,
+            subjectProfileId: act.profileId,
+            projectId: act.projectId,
+            skill: act.skill,
+            metadataHash: act.metadataHash,
+          })
+          if (!emitted) {
+            setTrackError('The transaction succeeded but has no matching attestation event. Check the hash on BscScan.')
+            return
+          }
+        }
         await succeed({ k: 'confirmed', hash, block: r.blockNumber }, `${name} done (block ${r.blockNumber}).`, hash)
       } else {
         setPhase({ k: 'reverted', hash })
@@ -236,13 +259,21 @@ export function ActionRunner({
     <div ref={rootRef} className="space-y-3">
       {phase.k === 'idle' || phase.k === 'error' || phase.k === 'preparing' ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant={variant} size={compact ? 'sm' : 'md'} disabled={disabled || busy || !account?.agentIdHeld} onClick={start}>
+          <Button
+            variant={variant}
+            size={compact ? 'sm' : 'md'}
+            disabled={disabled || busy || (requiresAgentId && !account?.agentIdHeld)}
+            onClick={start}
+          >
             {phase.k === 'preparing' ? 'Checking…' : name}
           </Button>
         </div>
       ) : null}
 
       {phase.k === 'error' ? <Notice tone="bad">{phase.message}</Notice> : null}
+      {requiresAgentId && account && !account.agentIdHeld && (phase.k === 'idle' || phase.k === 'error') ? (
+        <Notice tone="warn">This wallet has no Agent ID, so it cannot sign this. Claim one in the Binance App first.</Notice>
+      ) : null}
 
       {phase.k === 'agent' ? (
         <div className="box-field space-y-4 p-4 text-[13.5px]">
@@ -292,7 +323,7 @@ export function ActionRunner({
             ) : null}
             <Button
               disabled={trackBusy || !(isHex(pasted.trim()) && pasted.trim().length === 66)}
-              onClick={() => track(pasted.trim() as Hex, { to: phase.to, data: phase.data })}
+              onClick={() => track(pasted.trim() as Hex, { to: phase.to, data: phase.data, action: phase.action })}
             >
               {trackBusy ? 'Checking…' : 'Track'}
             </Button>
@@ -313,6 +344,11 @@ export function ActionRunner({
         </Notice>
       ) : null}
       {phase.k === 'detected' ? <Notice tone="ok">Done. The change is on-chain.</Notice> : null}
+      {(phase.k === 'detected' || phase.k === 'confirmed') && returnLink ? (
+        <Link href={returnLink.href} className="inline-block text-[14px] font-medium underline">
+          {returnLink.label} →
+        </Link>
+      ) : null}
       {phase.k === 'confirmed' ? (
         <Notice tone="ok">
           Done in block {phase.block.toString()}.{' '}
